@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ArriendoSeguro · Garantía de arriendo en blockchain</title>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1c2430; --muted: #5d6b7a; --line: #e3e7ec;
+    --primary: #1f5eff; --primary-d: #1747c4; --ok: #12805c; --warn: #b26a00; --bad: #c0362c;
+    --arrendador: #6b3fd1; --arrendatario: #0f7b8a; --inspector: #b26a00;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { background: #0f1b2d; color: #fff; padding: 18px 24px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  header h1 { margin: 0; font-size: 20px; }
+  header small { color: #a9b7c9; display: block; font-weight: 400; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; gap: 18px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+  button { background: var(--primary); color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { background: var(--primary-d); }
+  button.sec { background: #e9eef8; color: var(--primary-d); }
+  button.ok { background: var(--ok); } button.bad { background: var(--bad); } button.warn { background: var(--warn); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; word-break: break-all; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .stat { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
+  .stat:last-child { border-bottom: 0; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; color: #fff; }
+  .rol-arrendador { background: var(--arrendador); } .rol-arrendatario { background: var(--arrendatario); } .rol-inspector { background: var(--inspector); }
+  .est-0 { background: #7a8797; } .est-1 { background: var(--primary); } .est-2 { background: var(--bad); } .est-3 { background: var(--ok); } .est-4 { background: #444; }
+  .acuerdo { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-top: 12px; }
+  .acuerdo h3 { margin: 0 0 8px; font-size: 15px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .kv { display: grid; grid-template-columns: 170px 1fr; gap: 4px 10px; font-size: 13px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  #log { max-height: 220px; overflow: auto; font-size: 12px; }
+  #log div { padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .aviso { background: #fff7e6; border: 1px solid #f3d39b; padding: 10px 12px; border-radius: 8px; font-size: 13px; }
+  a { color: var(--primary-d); }
+  details summary { cursor: pointer; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏠 ArriendoSeguro <small>Garantía de arriendo custodiada por un smart contract · Red Sepolia</small></h1>
+  <div class="row" style="margin:0">
+    <span id="cuenta" class="mono" style="color:#cfe0ff">Sin conectar</span>
+    <button id="btnConectar">Conectar MetaMask</button>
+  </div>
+</header>
+
+<main>
+  <div id="avisoConfig" class="aviso" hidden>
+    Falta la dirección del contrato <b>GarantiaArriendo</b>. Pégala en «Configuración» (al final de la página).
+  </div>
+
+  <div class="grid2">
+    <!-- Panel de la cuenta -->
+    <section class="card">
+      <h2>Mi billetera</h2>
+      <div class="stat"><span>Red</span><span id="red">—</span></div>
+      <div class="stat"><span>Saldo CLPT (stablecoin de prueba)</span><span id="saldo">—</span></div>
+      <div class="stat"><span>Saldo ETH (para gas)</span><span id="saldoEth">—</span></div>
+      <div class="row">
+        <button class="sec" id="btnFaucet">Obtener 2.000.000 CLPT de prueba</button>
+      </div>
+      <p class="muted">Cada transacción se firma con tu llave privada en MetaMask (ECDSA). La llave nunca sale de tu billetera.</p>
+    </section>
+
+    <!-- Oráculo -->
+    <section class="card">
+      <h2>Oráculo UF</h2>
+      <div class="stat"><span>Valor UF en la blockchain</span><span id="uf">—</span></div>
+      <div class="stat"><span>Última actualización</span><span id="ufFecha">—</span></div>
+      <div id="panelOraculo" hidden>
+        <p class="muted">Tu cuenta es una fuente autorizada del oráculo.</p>
+        <label>Nuevo valor UF (CLP)</label>
+        <input id="ufNuevo" placeholder="Ej: 39500.12" />
+        <div class="row">
+          <button class="sec" id="btnTraerUF">Traer UF del día (mindicador.cl)</button>
+          <button id="btnActualizarUF">Publicar en blockchain</button>
+        </div>
+      </div>
+      <p class="muted">La blockchain no puede leer internet: el oráculo trae el dato del mundo real (UF) y lo escribe en la cadena.</p>
+    </section>
+  </div>
+
+  <!-- Crear acuerdo -->
+  <section class="card">
+    <h2>1 · Crear acuerdo de garantía <span class="badge rol-arrendador">Arrendador</span></h2>
+    <div class="grid2">
+      <div>
+        <label>Dirección del arrendatario</label>
+        <input id="fArrendatario" class="mono" placeholder="0x..." />
+        <label>Dirección del inspector / árbitro</label>
+        <input id="fInspector" class="mono" placeholder="0x..." />
+        <label>Monto de la garantía (UF)</label>
+        <input id="fMontoUF" type="number" step="0.01" min="0.01" placeholder="Ej: 15.00" />
+        <div class="muted" id="fEquivalente"></div>
+      </div>
+      <div>
+        <label>Fecha de término del arriendo</label>
+        <input id="fTermino" type="datetime-local" />
+        <label>Plazo de revisión del inmueble después del término (minutos)</label>
+        <input id="fPlazo" type="number" min="1" value="10" />
+        <div class="muted">En la demo usa minutos; en la vida real serían ~30 días.</div>
+        <label>Contrato de arriendo (PDF) — solo se sube su hash SHA-256</label>
+        <input id="fArchivo" type="file" />
+        <div class="mono" id="fHash"></div>
+      </div>
+    </div>
+    <div class="row"><button id="btnCrear">Firmar y crear acuerdo</button></div>
+  </section>
+
+  <!-- Mis acuerdos -->
+  <section class="card">
+    <h2>2 · Mis acuerdos</h2>
+    <div class="row" style="margin-top:0"><button class="sec" id="btnRecargar">Recargar</button></div>
+    <div id="listaAcuerdos" class="muted">Conecta tu billetera para ver tus acuerdos.</div>
+  </section>
+
+  <div class="grid2">
+    <!-- Verificador público -->
+    <section class="card">
+      <h2>Verificador público de integridad</h2>
+      <p class="muted">Cualquier persona (incluso sin billetera) puede comprobar que un PDF corresponde al contrato registrado: se calcula su SHA-256 y se compara con el hash guardado en la cadena.</p>
+      <label>ID del acuerdo</label>
+      <input id="vId" type="number" min="0" placeholder="0" />
+      <label>Archivo a verificar</label>
+      <input id="vArchivo" type="file" />
+      <div class="row"><button class="sec" id="btnVerificar">Verificar</button></div>
+      <div id="vResultado" style="margin-top:10px"></div>
+    </section>
+
+    <!-- Registro -->
+    <section class="card">
+      <h2>Registro de transacciones (esta sesión)</h2>
+      <div id="log"><div class="muted">Aún no hay transacciones.</div></div>
+    </section>
+  </div>
+
+  <!-- Auditoría -->
+  <section class="card">
+    <h2>Auditoría: eventos registrados en el contrato</h2>
+    <p class="muted">Todo cambio de estado emite un evento público e inmutable. Esto es la "huella" auditable del sistema.</p>
+    <div class="row" style="margin-top:0"><button class="sec" id="btnEventos">Cargar eventos</button></div>
+    <div id="eventos" class="mono" style="margin-top:10px"></div>
+  </section>
+
+  <!-- Configuración -->
+  <section class="card">
+    <details id="detConfig">
+      <summary>Configuración</summary>
+      <label>Dirección del contrato GarantiaArriendo (Sepolia)</label>
+      <input id="cDireccion" class="mono" placeholder="0x..." />
+      <label>Bloque en que se desplegó el contrato (para la auditoría)</label>
+      <input id="cBloque" type="number" placeholder="Ej: 7212345" />
+      <div class="row"><button class="sec" id="btnGuardarConfig">Guardar</button></div>
+      <p class="muted">El token CLPT y el oráculo se leen automáticamente desde el contrato principal.</p>
+    </details>
+  </section>
+</main>
+
+<script>
+/* ======================================================================
+   CONFIGURACIÓN — reemplaza con la dirección que te dio Remix al desplegar
+   ====================================================================== */
+const CONFIG = {
+  GARANTIA: "0xeA95823b41f9aB50805cDC86c1fD2f946F10e0C4", // GarantiaArriendo en Sepolia
+  BLOQUE_DESPLIEGUE: 12286240,
+  CHAIN_ID: 11155111,      // Sepolia
+  RPC_PUBLICO: "https://ethereum-sepolia-rpc.publicnode.com",
+  EXPLORADOR: "https://sepolia.etherscan.io",
+};
+
+const GARANTIA_ABI = [
+  "function crearAcuerdo(address arrendatario, address inspector, uint256 montoUF, uint256 fechaTermino, uint256 plazoRevision, bytes32 hashContrato) returns (uint256)",
+  "function mensajeAFirmar(uint256 id) view returns (bytes32)",
+  "function firmarYDepositar(uint256 id, bytes firma)",
+  "function aprobarDevolucion(uint256 id)",
+  "function reportarDano(uint256 id, uint256 montoReclamado, bytes32 hashEvidencia)",
+  "function aceptarReclamo(uint256 id)",
+  "function resolverDisputa(uint256 id, uint256 paraArrendador)",
+  "function reclamarDevolucion(uint256 id)",
+  "function cancelarAcuerdo(uint256 id)",
+  "function obtenerAcuerdo(uint256 id) view returns (tuple(uint256 id, address arrendador, address arrendatario, address inspector, uint256 montoUF, uint256 montoCLP, uint256 valorUFDeposito, uint256 fechaTermino, uint256 plazoRevision, bytes32 hashContrato, bytes32 hashEvidencia, uint256 montoReclamado, uint256 pagadoArrendador, uint256 devueltoArrendatario, uint8 estado))",
+  "function idsDe(address participante) view returns (uint256[])",
+  "function totalAcuerdos() view returns (uint256)",
+  "function token() view returns (address)",
+  "function oraculo() view returns (address)",
+  "event AcuerdoCreado(uint256 indexed id, address indexed arrendador, address indexed arrendatario, uint256 montoUF, bytes32 hashContrato)",
+  "event GarantiaDepositada(uint256 indexed id, address indexed arrendatario, uint256 montoCLP, uint256 valorUF)",
+  "event DanoReportado(uint256 indexed id, uint256 montoReclamado, bytes32 hashEvidencia)",
+  "event DisputaResuelta(uint256 indexed id, address indexed resolutor, uint256 paraArrendador)",
+  "event AcuerdoFinalizado(uint256 indexed id, uint256 pagadoArrendador, uint256 devueltoArrendatario)",
+  "event AcuerdoCancelado(uint256 indexed id)",
+];
+const TOKEN_ABI = [
+  "function balanceOf(address) view returns (uint256)",
+  "function allowance(address owner, address spender) view returns (uint256)",
+  "function approve(address spender, uint256 amount) returns (bool)",
+  "function faucet()",
+];
+const ORACULO_ABI = [
+  "function obtenerUF() view returns (uint256 valor, uint256 fecha)",
+  "function actualizarUF(uint256 nuevoValor)",
+  "function actualizadores(address) view returns (bool)",
+];
+
+const ESTADOS = ["Creado · pendiente de firma", "Activo · garantía en custodia", "En disputa", "Finalizado", "Cancelado"];
+
+let provider, signer, cuenta;
+let garantia, token, oraculo;           // con signer (escritura)
+let garantiaLectura;                     // con RPC público (lectura sin billetera)
+let ufActual = 0n;
+let hashContratoActual = null;
+
+const $ = (id) => document.getElementById(id);
+const clp = (v) => "$" + Number(v).toLocaleString("es-CL");
+const uf = (v100) => (Number(v100) / 100).toLocaleString("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const corto = (a) => a ? a.slice(0, 6) + "…" + a.slice(-4) : "";
+const fecha = (ts) => new Date(Number(ts) * 1000).toLocaleString("es-CL");
+const ahora = () => Math.floor(Date.now() / 1000);
+
+/* ---------------- configuración persistente ---------------- */
+function cargarConfig() {
+  try {
+    const g = localStorage.getItem("as_garantia");
+    const b = localStorage.getItem("as_bloque");
+    if (g) CONFIG.GARANTIA = g;
+    if (b) CONFIG.BLOQUE_DESPLIEGUE = Number(b);
+  } catch (_) {}
+  $("cDireccion").value = CONFIG.GARANTIA;
+  $("cBloque").value = CONFIG.BLOQUE_DESPLIEGUE || "";
+  $("avisoConfig").hidden = ethers.isAddress(CONFIG.GARANTIA);
+  if (!ethers.isAddress(CONFIG.GARANTIA)) $("detConfig").open = true;
+}
+$("btnGuardarConfig").onclick = async () => {
+  const d = $("cDireccion").value.trim();
+  if (!ethers.isAddress(d)) return alert("Dirección inválida");
+  CONFIG.GARANTIA = d;
+  CONFIG.BLOQUE_DESPLIEGUE = Number($("cBloque").value || 0);
+  try { localStorage.setItem("as_garantia", d); localStorage.setItem("as_bloque", String(CONFIG.BLOQUE_DESPLIEGUE)); } catch (_) {}
+  $("avisoConfig").hidden = true;
+  await iniciarLectura();
+  if (signer) await prepararContratos();
+};
+
+/* ---------------- registro ---------------- */
+function log(msg, hash) {
+  const el = $("log");
+  if (el.querySelector(".muted")) el.innerHTML = "";
+  const d = document.createElement("div");
+  d.textContent = new Date().toLocaleTimeString("es-CL") + " · " + msg + " ";
+  if (hash) {
+    const a = document.createElement("a");
+    a.href = `${CONFIG.EXPLORADOR}/tx/${hash}`; a.target = "_blank"; a.textContent = "ver en Etherscan ↗";
+    d.appendChild(a);
+  }
+  el.prepend(d);
+}
+
+async function enviar(descripcion, promesaTx) {
+  try {
+    const tx = await promesaTx;
+    log(descripcion + " · enviada, esperando bloque…", tx.hash);
+    const rc = await tx.wait();
+    log(descripcion + ` · confirmada en el bloque ${rc.blockNumber}`, tx.hash);
+    await refrescar();
+    return rc;
+  } catch (e) {
+    const m = e?.reason || e?.shortMessage || e?.info?.error?.message || e?.message || String(e);
+    log("❌ " + descripcion + ": " + m);
+    alert("Error: " + m);
+    throw e;
+  }
+}
+
+/* ---------------- hash SHA-256 de archivos ---------------- */
+async function sha256Archivo(file) {
+  const buf = await file.arrayBuffer();
+  const dig = await crypto.subtle.digest("SHA-256", buf);
+  return "0x" + [...new Uint8Array(dig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+$("fArchivo").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  hashContratoActual = await sha256Archivo(f);
+  $("fHash").textContent = "SHA-256: " + hashContratoActual;
+};
+
+/* ---------------- conexión ---------------- */
+async function iniciarLectura() {
+  if (!ethers.isAddress(CONFIG.GARANTIA)) return;
+  const rpc = new ethers.JsonRpcProvider(CONFIG.RPC_PUBLICO, CONFIG.CHAIN_ID, { staticNetwork: true });
+  garantiaLectura = new ethers.Contract(CONFIG.GARANTIA, GARANTIA_ABI, rpc);
+  try {
+    const dirOraculo = await garantiaLectura.oraculo();
+    const o = new ethers.Contract(dirOraculo, ORACULO_ABI, rpc);
+    const [v, f] = await o.obtenerUF();
+    ufActual = v;
+    $("uf").textContent = "$" + uf(v);
+    $("ufFecha").textContent = fecha(f);
+  } catch (e) { console.warn("Lectura pública falló", e); }
+}
+
+$("btnConectar").onclick = conectar;
+async function conectar() {
+  if (!window.ethereum) return alert("Instala MetaMask para usar la DApp (https://metamask.io).");
+  provider = new ethers.BrowserProvider(window.ethereum);
+  await provider.send("eth_requestAccounts", []);
+  const red = await provider.getNetwork();
+  if (Number(red.chainId) !== CONFIG.CHAIN_ID) {
+    try {
+      await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xaa36a7" }] });
+      provider = new ethers.BrowserProvider(window.ethereum);
+    } catch (e) { return alert("Cambia MetaMask a la red Sepolia."); }
+  }
+  signer = await provider.getSigner();
+  cuenta = await signer.getAddress();
+  $("cuenta").textContent = corto(cuenta);
+  $("btnConectar").textContent = "Conectado";
+  $("red").textContent = "Sepolia (" + CONFIG.CHAIN_ID + ")";
+  await prepararContratos();
+}
+
+async function prepararContratos() {
+  if (!ethers.isAddress(CONFIG.GARANTIA)) { $("avisoConfig").hidden = false; return; }
+  garantia = new ethers.Contract(CONFIG.GARANTIA, GARANTIA_ABI, signer);
+  token = new ethers.Contract(await garantia.token(), TOKEN_ABI, signer);
+  oraculo = new ethers.Contract(await garantia.oraculo(), ORACULO_ABI, signer);
+  await refrescar();
+}
+
+if (window.ethereum) {
+  window.ethereum.on?.("accountsChanged", () => conectar());
+  window.ethereum.on?.("chainChanged", () => location.reload());
+}
+
+/* ---------------- refresco general ---------------- */
+async function refrescar() {
+  if (!garantia) return;
+  const [saldo, eth, [v, f], esFuente] = await Promise.all([
+    token.balanceOf(cuenta),
+    provider.getBalance(cuenta),
+    oraculo.obtenerUF(),
+    oraculo.actualizadores(cuenta),
+  ]);
+  ufActual = v;
+  $("saldo").textContent = clp(saldo) + " CLPT";
+  $("saldoEth").textContent = Number(ethers.formatEther(eth)).toFixed(4) + " ETH";
+  $("uf").textContent = "$" + uf(v);
+  $("ufFecha").textContent = fecha(f);
+  $("panelOraculo").hidden = !esFuente;
+  actualizarEquivalente();
+  await cargarAcuerdos();
+}
+
+/* ---------------- token ---------------- */
+$("btnFaucet").onclick = () => token && enviar("Faucet CLPT", token.faucet());
+
+/* ---------------- oráculo ---------------- */
+$("btnTraerUF").onclick = async () => {
+  try {
+    const r = await fetch("https://mindicador.cl/api/uf");
+    const j = await r.json();
+    $("ufNuevo").value = j.serie[0].valor;
+    log("UF obtenida de mindicador.cl: $" + j.serie[0].valor + " (" + j.serie[0].fecha.slice(0, 10) + ")");
+  } catch (e) { alert("No se pudo consultar mindicador.cl; escribe el valor a mano."); }
+};
+$("btnActualizarUF").onclick = () => {
+  const v = Math.round(parseFloat(String($("ufNuevo").value).replace(",", ".")) * 100);
+  if (!v || v <= 0) return alert("Valor inválido");
+  enviar("Actualizar UF en oráculo", oraculo.actualizarUF(v));
+};
+
+/* ---------------- crear acuerdo ---------------- */
+function actualizarEquivalente() {
+  const m = parseFloat($("fMontoUF").value);
+  $("fEquivalente").textContent = m > 0 && ufActual > 0n
+    ? "≈ " + clp(Math.floor(Math.round(m * 100) * Number(ufActual) / 10000)) + " CLPT al valor UF actual"
+    : "";
+}
+$("fMontoUF").oninput = actualizarEquivalente;
+
+$("btnCrear").onclick = () => {
+  if (!garantia) return alert("Conecta tu billetera primero.");
+  const arrendatario = $("fArrendatario").value.trim();
+  const inspector = $("fInspector").value.trim();
+  const montoUF = Math.round(parseFloat($("fMontoUF").value) * 100);
+  const termino = Math.floor(new Date($("fTermino").value).getTime() / 1000);
+  const plazo = Math.round(parseFloat($("fPlazo").value) * 60);
+  if (!ethers.isAddress(arrendatario) || !ethers.isAddress(inspector)) return alert("Revisa las direcciones.");
+  if (!(montoUF > 0)) return alert("Monto UF inválido.");
+  if (!(termino > ahora())) return alert("La fecha de término debe ser futura.");
+  if (!(plazo > 0)) return alert("Plazo inválido.");
+  if (!hashContratoActual) return alert("Adjunta el contrato de arriendo para calcular su hash.");
+  enviar("Crear acuerdo", garantia.crearAcuerdo(arrendatario, inspector, montoUF, termino, plazo, hashContratoActual));
+};
+
+/* ---------------- listar acuerdos ---------------- */
+async function cargarAcuerdos() {
+  const cont = $("listaAcuerdos");
+  const ids = await garantia.idsDe(cuenta);
+  if (ids.length === 0) { cont.innerHTML = '<p class="muted">No participas en ningún acuerdo todavía.</p>'; return; }
+  const unicos = [...new Set(ids.map((x) => x.toString()))].reverse();
+  const acuerdos = await Promise.all(unicos.map((id) => garantia.obtenerAcuerdo(id)));
+  cont.innerHTML = "";
+  acuerdos.forEach((a) => cont.appendChild(tarjetaAcuerdo(a)));
+}
+
+function rolesDe(a) {
+  const r = [];
+  const yo = cuenta.toLowerCase();
+  if (a.arrendador.toLowerCase() === yo) r.push("arrendador");
+  if (a.arrendatario.toLowerCase() === yo) r.push("arrendatario");
+  if (a.inspector.toLowerCase() === yo) r.push("inspector");
+  return r;
+}
+
+function tarjetaAcuerdo(a) {
+  const est = Number(a.estado);
+  const roles = rolesDe(a);
+  const finRevision = Number(a.fechaTermino) + Number(a.plazoRevision);
+  const t = ahora();
+  const div = document.createElement("div");
+  div.className = "acuerdo";
+  const montoCLPTexto = a.montoCLP > 0n ? clp(a.montoCLP) + " CLPT (UF a $" + uf(a.valorUFDeposito) + ")" : "Se fija al depositar";
+  div.innerHTML = `
+    <h3>Acuerdo #${a.id} <span class="badge est-${est}">${ESTADOS[est]}</span>
+      ${roles.map((r) => `<span class="badge rol-${r}">Tú: ${r}</span>`).join("")}</h3>
+    <div class="kv">
+      <div>Arrendador</div><div class="mono">${a.arrendador}</div>
+      <div>Arrendatario</div><div class="mono">${a.arrendatario}</div>
+      <div>Inspector</div><div class="mono">${a.inspector}</div>
+      <div>Garantía</div><div>${uf(a.montoUF)} UF · ${montoCLPTexto}</div>
+      <div>Término del arriendo</div><div>${fecha(a.fechaTermino)}</div>
+      <div>Fin plazo de revisión</div><div>${fecha(finRevision)}</div>
+      <div>Hash contrato (SHA-256)</div><div class="mono">${a.hashContrato}</div>
+      ${est === 2 || a.montoReclamado > 0n ? `<div>Daño reclamado</div><div>${clp(a.montoReclamado)} CLPT</div>
+      <div>Hash evidencia</div><div class="mono">${a.hashEvidencia}</div>` : ""}
+      ${est === 3 ? `<div>Resultado</div><div>Arrendador: ${clp(a.pagadoArrendador)} · Arrendatario: ${clp(a.devueltoArrendatario)}</div>` : ""}
+    </div>`;
+  const acciones = document.createElement("div");
+  acciones.className = "row";
+  const id = a.id;
+
+  const boton = (texto, clase, fn) => { const b = document.createElement("button"); b.textContent = texto; if (clase) b.className = clase; b.onclick = fn; acciones.appendChild(b); return b; };
+  const input = (ph, tipo = "text") => { const i = document.createElement("input"); i.placeholder = ph; i.type = tipo; i.style.maxWidth = "220px"; acciones.appendChild(i); return i; };
+
+  if (roles.includes("arrendador") && est === 0) {
+    boton("Cancelar acuerdo", "bad", () => enviar(`Cancelar #${id}`, garantia.cancelarAcuerdo(id)));
+  }
+  if (roles.includes("arrendatario") && est === 0) {
+    boton("Firmar términos y depositar garantía", "ok", () => firmarYDepositar(a));
+  }
+  if (roles.includes("arrendador") && est === 1) {
+    boton("Aprobar devolución total", "ok", () => enviar(`Aprobar devolución #${id}`, garantia.aprobarDevolucion(id)));
+    if (t >= Number(a.fechaTermino) && t <= finRevision) {
+      const monto = input("Monto daño (CLPT)", "number");
+      const archivo = input("", "file");
+      boton("Reportar daño", "warn", async () => {
+        if (!archivo.files[0]) return alert("Adjunta la evidencia (fotos/informe).");
+        const h = await sha256Archivo(archivo.files[0]);
+        enviar(`Reportar daño #${id}`, garantia.reportarDano(id, BigInt(monto.value || 0), h));
+      });
+    } else if (t < Number(a.fechaTermino)) {
+      const s = document.createElement("span"); s.className = "muted"; s.textContent = "Podrás reportar daños al terminar el arriendo."; acciones.appendChild(s);
+    }
+  }
+  if (roles.includes("arrendatario") && est === 1 && t > finRevision) {
+    boton("Reclamar devolución (el arrendador no respondió)", "ok", () => enviar(`Reclamar devolución #${id}`, garantia.reclamarDevolucion(id)));
+  }
+  if (roles.includes("arrendatario") && est === 2) {
+    boton("Aceptar el descuento reclamado", "warn", () => enviar(`Aceptar reclamo #${id}`, garantia.aceptarReclamo(id)));
+    const s = document.createElement("span"); s.className = "muted"; s.textContent = "Si no estás de acuerdo, el inspector resolverá."; acciones.appendChild(s);
+  }
+  if (roles.includes("inspector") && est === 2) {
+    const monto = input("CLPT para el arrendador", "number");
+    boton("Resolver disputa", "", () => enviar(`Resolver disputa #${id}`, garantia.resolverDisputa(id, BigInt(monto.value || 0))));
+  }
+  if (acciones.children.length) div.appendChild(acciones);
+  return div;
+}
+
+async function firmarYDepositar(a) {
+  const id = a.id;
+  try {
+    // 1. Calcular monto con el oráculo y autorizar al contrato a mover los CLPT
+    const [v] = await oraculo.obtenerUF();
+    const necesario = (a.montoUF * v) / 10000n;
+    const saldo = await token.balanceOf(cuenta);
+    if (saldo < necesario) return alert(`Saldo insuficiente: necesitas ${clp(necesario)} CLPT. Usa el faucet.`);
+    const permitido = await token.allowance(cuenta, CONFIG.GARANTIA);
+    if (permitido < necesario) {
+      await enviar(`Autorizar ${clp(necesario)} CLPT (approve)`, token.approve(CONFIG.GARANTIA, necesario));
+    }
+    // 2. Firma digital off-chain del hash del acuerdo (EIP-191)
+    const mensaje = await garantia.mensajeAFirmar(id);
+    log(`Firmando hash del acuerdo #${id}: ${mensaje.slice(0, 18)}…`);
+    const firma = await signer.signMessage(ethers.getBytes(mensaje));
+    log("Firma ECDSA generada: " + firma.slice(0, 20) + "… (" + (firma.length - 2) / 2 + " bytes)");
+    // 3. Enviar firma + depósito: el contrato verifica la firma con ecrecover
+    await enviar(`Firmar y depositar #${id}`, garantia.firmarYDepositar(id, firma));
+  } catch (e) { console.error(e); }
+}
+
+$("btnRecargar").onclick = () => refrescar();
+
+/* ---------------- verificador público ---------------- */
+$("btnVerificar").onclick = async () => {
+  const out = $("vResultado");
+  const id = $("vId").value;
+  const f = $("vArchivo").files[0];
+  if (id === "" || !f) return alert("Indica el ID y el archivo.");
+  const c = garantia || garantiaLectura;
+  if (!c) return alert("Configura la dirección del contrato.");
+  try {
+    const a = await c.obtenerAcuerdo(id);
+    const h = await sha256Archivo(f);
+    const okC = h.toLowerCase() === a.hashContrato.toLowerCase();
+    const okE = h.toLowerCase() === a.hashEvidencia.toLowerCase();
+    out.innerHTML = okC || okE
+      ? `<span class="badge est-3">✔ Íntegro</span> <span class="muted">El archivo coincide con el ${okC ? "contrato" : "registro de evidencia"} del acuerdo #${id}.</span>`
+      : `<span class="badge est-2">✘ No coincide</span> <span class="muted">El archivo fue modificado o no corresponde a este acuerdo.</span>`;
+    out.insertAdjacentHTML("beforeend", `<div class="mono" style="margin-top:6px">Calculado: ${h}<br>En cadena: ${a.hashContrato}</div>`);
+  } catch (e) { out.textContent = "No se pudo leer el acuerdo: " + (e.shortMessage || e.message); }
+};
+
+/* ---------------- auditoría de eventos ---------------- */
+$("btnEventos").onclick = async () => {
+  const out = $("eventos");
+  const c = garantiaLectura || garantia;
+  if (!c) return alert("Configura la dirección del contrato.");
+  out.textContent = "Cargando…";
+  try {
+    const desde = CONFIG.BLOQUE_DESPLIEGUE || Math.max(0, (await c.runner.provider.getBlockNumber()) - 45000);
+    const evs = await c.queryFilter("*", desde, "latest");
+    if (!evs.length) { out.textContent = "Sin eventos en el rango consultado."; return; }
+    out.innerHTML = evs.reverse().map((e) => {
+      const nombre = e.fragment ? e.fragment.name : "Evento";
+      const args = e.args ? e.args.map((x) => (typeof x === "bigint" ? x.toString() : String(x))).map((s) => s.length > 20 ? corto(s) : s).join(", ") : "";
+      return `<div>Bloque ${e.blockNumber} · <b>${nombre}</b>(${args}) · <a target="_blank" href="${CONFIG.EXPLORADOR}/tx/${e.transactionHash}">tx ↗</a></div>`;
+    }).join("");
+  } catch (e) {
+    out.innerHTML = `No se pudo consultar (el RPC limita el rango). Revisa la pestaña «Events» en <a target="_blank" href="${CONFIG.EXPLORADOR}/address/${CONFIG.GARANTIA}#events">Etherscan ↗</a>. Tip: indica el bloque de despliegue en Configuración.`;
+  }
+};
+
+/* ---------------- inicio ---------------- */
+cargarConfig();
+iniciarLectura();
+</script>
+</body>
+</html>
